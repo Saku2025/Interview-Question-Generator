@@ -25,10 +25,10 @@ public class GeminiService {
     @Value("${gemini.api.key}")
     private String apiKey;
 
+    // ⚠️ Keep this model ONLY if it works for your key
     private static final String GEMINI_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent";
 
-    // ✅ CONSTRUCTOR INJECTION (IMPORTANT)
     public GeminiService(RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
     }
@@ -41,15 +41,19 @@ public class GeminiService {
 
         String prompt = buildPrompt(jobRole, topic, difficulty);
 
-        String response = callGemini(prompt, temperature);
-        String json = extractJson(response);
+        String rawResponse = callGemini(prompt, temperature);
 
-        // Validate final JSON
+        // 🔍 TEMPORARY: keep this until stable
+        log.debug("Raw Gemini response: {}", rawResponse);
+
+        String json = extractJsonSafely(rawResponse);
+
+        // Final JSON validation
         try {
             mapper.readTree(json);
         } catch (Exception e) {
             throw new RuntimeException(
-                    "Gemini returned truncated or invalid JSON. Retry request.",
+                    "Gemini returned invalid JSON after extraction",
                     e
             );
         }
@@ -61,11 +65,15 @@ public class GeminiService {
 
         Map<String, Object> body = Map.of(
                 "contents", List.of(
-                        Map.of("parts", List.of(Map.of("text", prompt)))
+                        Map.of(
+                                "parts", List.of(
+                                        Map.of("text", prompt)
+                                )
+                        )
                 ),
                 "generationConfig", Map.of(
-                        "temperature", temperature,
-                        "maxOutputTokens", 3000
+                        "temperature", temperature,   // ✅ USE PARAM
+                        "maxOutputTokens", 800
                 )
         );
 
@@ -84,13 +92,15 @@ public class GeminiService {
 
         if (response.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS) {
             throw new AiQuotaExceededException(
-                    "AI quota exceeded. Please wait 1 minute and try again.",
+                    "AI quota exceeded. Please wait and retry.",
                     60
             );
         }
 
         if (!response.getStatusCode().is2xxSuccessful()) {
-            throw new RuntimeException("Gemini API error");
+            throw new RuntimeException(
+                    "Gemini API error: " + response.getStatusCode()
+            );
         }
 
         return response.getBody();
@@ -100,10 +110,9 @@ public class GeminiService {
         return """
 You are an interview question generator API.
 
-Return ONLY valid JSON.
-No markdown.
-No explanation.
-No text before or after JSON.
+Return ONLY ONE valid JSON object.
+Do NOT include any text before or after the JSON.
+Do NOT include markdown or explanations.
 
 JSON FORMAT:
 {
@@ -130,32 +139,47 @@ RULES:
                 .formatted(jobRole, topic, difficulty);
     }
 
-    private String extractJson(String geminiResponse) {
+    /**
+     * ✅ SAFE JSON extraction using brace balancing
+     */
+    private String extractJsonSafely(String geminiResponse) {
         try {
             JsonNode root = mapper.readTree(geminiResponse);
 
-            JsonNode candidates = root.path("candidates");
-            if (!candidates.isArray() || candidates.isEmpty()) {
-                throw new RuntimeException("Gemini returned no candidates");
-            }
-
-            JsonNode textNode = candidates.get(0)
+            JsonNode textNode = root.path("candidates")
+                    .get(0)
                     .path("content")
                     .path("parts")
                     .get(0)
                     .path("text");
 
             if (textNode.isMissingNode()) {
-                throw new RuntimeException("Gemini response does not contain text");
+                throw new RuntimeException("Gemini response missing text");
             }
 
-            String text = textNode.asText().trim();
+            String text = textNode.asText();
 
-            int start = text.indexOf("{");
-            int end = text.lastIndexOf("}");
+            int braceCount = 0;
+            int start = -1;
+            int end = -1;
+
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+
+                if (c == '{') {
+                    if (braceCount == 0) start = i;
+                    braceCount++;
+                } else if (c == '}') {
+                    braceCount--;
+                    if (braceCount == 0 && start != -1) {
+                        end = i;
+                        break;
+                    }
+                }
+            }
 
             if (start == -1 || end == -1) {
-                throw new RuntimeException("No JSON object found inside Gemini text");
+                throw new RuntimeException("Could not extract JSON block");
             }
 
             return text.substring(start, end + 1);
