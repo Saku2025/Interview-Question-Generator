@@ -3,6 +3,7 @@ package com.interview.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.interview.exception.AiQuotaExceededException;
+import com.interview.exception.AiUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,9 +26,15 @@ public class GeminiService {
     @Value("${gemini.api.key}")
     private String apiKey;
 
-    // ⚠️ Keep this model ONLY if it works for your key
     private static final String GEMINI_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent";
+            "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent";
+
+    // Tried in order. When a model answers 503 (overloaded) the next one is used.
+    private static final List<String> MODELS = List.of(
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash"
+    );
 
     public GeminiService(RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
@@ -73,22 +80,41 @@ public class GeminiService {
                 ),
                 "generationConfig", Map.of(
                         "temperature", temperature,   // ✅ USE PARAM
-                        "maxOutputTokens", 800
+                        "maxOutputTokens", 2048,
+                        "responseMimeType", "application/json"
                 )
         );
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
+        // Send the key as a header, not in the URL, so it never shows up in request logs.
+        headers.set("x-goog-api-key", apiKey);
+
         HttpEntity<Map<String, Object>> entity =
                 new HttpEntity<>(body, headers);
 
-        String url = GEMINI_URL + "?key=" + apiKey;
+        // Gemini answers 503 when a model is briefly overloaded. Go through the
+        // model list (twice at most) until one of them answers.
+        ResponseEntity<String> response = null;
+        attempts:
+        for (int round = 1; round <= 2; round++) {
+            for (String model : MODELS) {
+                log.info("Calling Gemini API ({})", model);
+                response = restTemplate.postForEntity(
+                        GEMINI_URL.formatted(model), entity, String.class);
+                if (response.getStatusCode() != HttpStatus.SERVICE_UNAVAILABLE) {
+                    break attempts;
+                }
+                log.warn("{} is overloaded (503), trying the next model", model);
+            }
+        }
 
-        log.info("Calling Gemini API");
-
-        ResponseEntity<String> response =
-                restTemplate.postForEntity(url, entity, String.class);
+        if (response.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE) {
+            throw new AiUnavailableException(
+                    "The AI service is busy right now. Please try again in a minute."
+            );
+        }
 
         if (response.getStatusCode() == HttpStatus.TOO_MANY_REQUESTS) {
             throw new AiQuotaExceededException(
@@ -146,18 +172,24 @@ RULES:
         try {
             JsonNode root = mapper.readTree(geminiResponse);
 
-            JsonNode textNode = root.path("candidates")
-                    .get(0)
+            JsonNode parts = root.path("candidates")
+                    .path(0)
                     .path("content")
-                    .path("parts")
-                    .get(0)
-                    .path("text");
+                    .path("parts");
 
-            if (textNode.isMissingNode()) {
+            // Gemini may split one answer across several parts, so join them all
+            // (skipping "thought" parts, which are not part of the answer).
+            StringBuilder joined = new StringBuilder();
+            for (JsonNode part : parts) {
+                if (part.path("thought").asBoolean(false)) continue;
+                joined.append(part.path("text").asText(""));
+            }
+
+            if (joined.isEmpty()) {
                 throw new RuntimeException("Gemini response missing text");
             }
 
-            String text = textNode.asText();
+            String text = joined.toString();
 
             int braceCount = 0;
             int start = -1;

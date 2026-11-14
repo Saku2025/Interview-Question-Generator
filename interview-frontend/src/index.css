@@ -1,0 +1,100 @@
+@import 'tailwindcss';
+
+:root {
+  --bg: #f6f4ee;
+  --surface: #ffffff;
+  --surface-2: #efece4;
+  --ink: #1b1b18;
+  --muted: #6a6961;
+  --line: #e2ded3;
+  --accent: #2f4bd8;
+  --accent-ink: #ffffff;
+  --accent-soft: #e7ebfd;
+  --warm: #b8501a;
+  --warm-soft: #fbe9dd;
+  --danger: #b3261e;
+  --danger-soft: #fce9e7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111210;
+    --surface: #1a1b18;
+    --surface-2: #232420;
+    --ink: #f1efe8;
+    --muted: #a3a197;
+    --line: #30312c;
+    --accent: #93a5ff;
+    --accent-ink: #0d1233;
+    --accent-soft: #1f2547;
+    --warm: #f0955d;
+    --warm-soft: #3a2416;
+    --danger: #ff8a80;
+    --danger-soft: #3b1b18;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-warm: var(--warm);
+  --color-warm-soft: var(--warm-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+}
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  font-family: var(--font-sans);
+  /* Soft glow behind the header so the page doesn't read as a flat sheet. */
+  background:
+    radial-gradient(900px 420px at 12% -10%, var(--accent-soft), transparent 70%),
+    radial-gradient(700px 380px at 100% 0%, var(--warm-soft), transparent 70%),
+    var(--bg);
+  background-repeat: no-repeat;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input[type='range'] {
+  accent-color: var(--accent);
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
+}

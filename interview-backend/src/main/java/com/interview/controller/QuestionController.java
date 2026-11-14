@@ -14,11 +14,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/questions")
-@CrossOrigin(origins = {
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:3000"
-})
 public class QuestionController {
 
     private static final Logger logger =

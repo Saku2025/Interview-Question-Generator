@@ -23,6 +23,15 @@ public class GlobalExceptionHandler {
     }
 
 
+    @ExceptionHandler(AiUnavailableException.class)
+    public ResponseEntity<?> handleUnavailable(AiUnavailableException ex) {
+
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of(
+                        "message", ex.getMessage()
+                ));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleGeneral(Exception ex) {
 
